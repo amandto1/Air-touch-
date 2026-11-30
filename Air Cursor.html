@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Air Cursor</title>
+<style>
+:root{--bg:#f4f5f7;--card:#fff;--text:#14161a;--muted:#5d6470;--accent:#5b5bf0;--ok:#16a34a;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);color-scheme:light}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0e1014;--card:#1a1d24;--text:#f1f2f4;--muted:#9aa1ad;--accent:#8b8bff;--ok:#4ade80;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#0e1014;--card:#1a1d24;--text:#f1f2f4;--muted:#9aa1ad;--accent:#8b8bff;--ok:#4ade80;color-scheme:dark}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;min-height:100vh;overflow-x:hidden}
+#cam{position:fixed;inset:0;width:100%;height:100%;object-fit:cover;transform:scaleX(-1);opacity:.22;display:none}
+main{position:relative;max-width:720px;margin:0 auto;padding:20px 16px 40px}
+h1{font-size:1.6rem;margin:8px 0 4px}
+p{color:var(--muted);line-height:1.5;margin:0 0 16px}
+.card{background:var(--card);border-radius:18px;padding:16px;margin-bottom:14px;box-shadow:0 2px 10px rgba(0,0,0,.08)}
+button,.tgt{font:inherit;border:0;border-radius:14px;padding:16px 18px;background:var(--accent);color:#fff;font-weight:600;cursor:pointer;width:100%}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.tgt{background:var(--card);color:var(--text);border:2px solid var(--accent);min-height:84px;transition:.15s}
+.tgt.on{background:var(--ok);border-color:var(--ok);color:#fff}
+.hover{transform:scale(1.04);box-shadow:0 0 0 4px color-mix(in srgb,var(--accent) 35%,transparent)}
+#count{font-size:2.4rem;font-weight:700;text-align:center;margin:6px 0 12px}
+#status{font-size:.9rem;color:var(--muted);text-align:center;min-height:1.3em}
+#cursor{position:fixed;left:0;top:0;width:34px;height:34px;margin:-17px 0 0 -17px;border-radius:50%;border:3px solid var(--accent);background:color-mix(in srgb,var(--accent) 25%,transparent);pointer-events:none;z-index:99;display:none;transition:background .1s,width .1s,height .1s,margin .1s}
+#cursor.pinch{background:var(--accent);width:22px;height:22px;margin:-11px 0 0 -11px}
+#hud{display:none}
+ol{color:var(--muted);line-height:1.6;padding-left:20px;margin:0}
+</style>
+</head>
+<body>
+<video id="cam" playsinline muted></video>
+<div id="cursor"></div>
+<main>
+  <h1>Air Cursor ✋</h1>
+  <p>Control this page with your hand. No touch needed.</p>
+
+  <div class="card" id="intro">
+    <ol>
+      <li>Tap Start and allow camera access.</li>
+      <li>Hold your hand up so the camera sees it.</li>
+      <li>Move your <b>index finger</b> to move the cursor.</li>
+      <li><b>Pinch</b> thumb and index together to click.</li>
+    </ol>
+    <br>
+    <button id="start">Start camera</button>
+    <div id="status"></div>
+  </div>
+
+  <div id="hud">
+    <div class="card">
+      <div id="count">0</div>
+      <div class="grid">
+        <button class="tgt" id="plus">+1</button>
+        <button class="tgt" id="reset">Reset</button>
+      </div>
+    </div>
+    <div class="card">
+      <div class="grid">
+        <button class="tgt tog">💡 Light</button>
+        <button class="tgt tog">🎵 Music</button>
+        <button class="tgt tog">🔒 Lock</button>
+        <button class="tgt tog">📶 Wi-Fi</button>
+      </div>
+    </div>
+    <div id="status2" class="card" style="text-align:center;color:var(--muted)">Show your hand to the camera</div>
+  </div>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/hands.js" crossorigin="anonymous"></script>
+<script>
+const $=id=>document.getElementById(id);
+const video=$('cam'),cur=$('cursor'),status=$('status'),st2=$('status2');
+let x=innerWidth/2,y=innerHeight/2,pinched=false,lastHover=null,lastSeen=0;
+
+// demo actions
+let n=0;
+$('plus').onclick=()=>{$('count').textContent=++n};
+$('reset').onclick=()=>{n=0;$('count').textContent=0};
+document.querySelectorAll('.tog').forEach(b=>b.onclick=()=>b.classList.toggle('on'));
+
+function setHover(el){
+  if(lastHover===el)return;
+  if(lastHover)lastHover.classList.remove('hover');
+  if(el&&el.classList.contains('tgt'))el.classList.add('hover');
+  lastHover=el;
+}
+
+function onResults(r){
+  const h=r.multiHandLandmarks&&r.multiHandLandmarks[0];
+  if(!h){cur.style.display='none';st2.textContent='No hand detected';return}
+  lastSeen=Date.now();
+  st2.textContent=pinched?'Pinch: click':'Hand tracked';
+  const tip=h[8];
+  // mirror x so moving right moves the cursor right; stretch the central area to cover the screen
+  const nx=Math.min(1,Math.max(0,((1-tip.x)-.15)/.7));
+  const ny=Math.min(1,Math.max(0,(tip.y-.1)/.7));
+  const tx=nx*innerWidth,ty=ny*innerHeight;
+  x+=(tx-x)*.35;y+=(ty-y)*.35; // smoothing
+  cur.style.display='block';
+  cur.style.transform=`translate(${x}px,${y}px)`;
+  const el=document.elementFromPoint(x,y);
+  setHover(el&&el.closest('.tgt'));
+  // pinch = thumb tip (4) near index tip (8), relative to palm size
+  const d=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+  const ratio=d(h[4],h[8])/d(h[0],h[9]);
+  if(!pinched&&ratio<.28){pinched=true;cur.classList.add('pinch');
+    const t=el&&el.closest('button');if(t)t.click();}
+  else if(pinched&&ratio>.4){pinched=false;cur.classList.remove('pinch')}
+}
+
+$('start').onclick=async()=>{
+  status.textContent='Starting camera…';
+  try{
+    if(typeof Hands==='undefined')throw new Error('Hand model could not load (check connection).');
+    const stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:640,height:480},audio:false});
+    video.srcObject=stream;await video.play();video.style.display='block';
+    const hands=new Hands({locateFile:f=>`https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/${f}`});
+    hands.setOptions({maxNumHands:1,modelComplexity:0,minDetectionConfidence:.6,minTrackingConfidence:.6});
+    hands.onResults(onResults);
+    status.textContent='Loading hand model…';
+    let busy=false;
+    const loop=async()=>{
+      if(!busy&&video.readyState>=2){busy=true;try{await hands.send({image:video})}catch(e){}busy=false}
+      requestAnimationFrame(loop);
+    };
+    loop();
+    $('intro').style.display='none';$('hud').style.display='block';
+  }catch(e){
+    status.textContent='Could not start: '+(e.message||e.name)+'. If you are inside the chat preview, open the page link in your browser instead.';
+  }
+};
+</script>
+</body>
+</html>
